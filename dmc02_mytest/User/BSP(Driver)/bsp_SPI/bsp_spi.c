@@ -23,47 +23,52 @@
 #if BSP_SPI1_ENABLE
 extern SPI_HandleTypeDef hspi1;
 static uint8_t s_spi1_tx_buf[BSP_SPI1_TX_BUF_SIZE] IN_SRAM1;
+static uint8_t s_spi1_rx_buf[BSP_SPI1_RX_BUF_SIZE] IN_SRAM1;
 #endif
 #if BSP_SPI2_ENABLE
 extern SPI_HandleTypeDef hspi2;
 static uint8_t s_spi2_tx_buf[BSP_SPI2_TX_BUF_SIZE] IN_SRAM1;
+static uint8_t s_spi2_rx_buf[BSP_SPI2_RX_BUF_SIZE] IN_SRAM1;
 #endif
 #if BSP_SPI3_ENABLE
 extern SPI_HandleTypeDef hspi3;
 static uint8_t s_spi3_tx_buf[BSP_SPI3_TX_BUF_SIZE] IN_SRAM1;
+static uint8_t s_spi3_rx_buf[BSP_SPI3_RX_BUF_SIZE] IN_SRAM1;
 #endif
 #if BSP_SPI5_ENABLE
 extern SPI_HandleTypeDef hspi5;
 static uint8_t s_spi5_tx_buf[BSP_SPI5_TX_BUF_SIZE] IN_SRAM1;
+static uint8_t s_spi5_rx_buf[BSP_SPI5_RX_BUF_SIZE] IN_SRAM1;
 #endif
 #if BSP_SPI6_ENABLE
 extern SPI_HandleTypeDef hspi6;
-static uint8_t s_spi6_tx_buf[BSP_SPI6_TX_BUF_SIZE];   //SPI6 阻塞发送，普通 RAM 即可
+static uint8_t s_spi6_tx_buf[BSP_SPI6_TX_BUF_SIZE];
+static uint8_t s_spi6_rx_buf[BSP_SPI6_RX_BUF_SIZE];
 #endif
 
 //设备表：没写的项全部为 0，handle = NULL 表示未使能，所有接口都会返回 PARAM_ERROR
 static bsp_spi_t s_spi_dev[BSP_SPI_NUM] =
 {
 #if BSP_SPI1_ENABLE
-    [BSP_SPI_1] = { .id = BSP_SPI_1, .handle = &hspi1, .tx_buf = s_spi1_tx_buf, .tx_buf_size = BSP_SPI1_TX_BUF_SIZE },
+    [BSP_SPI_1] = { .id = BSP_SPI_1, .handle = &hspi1, .tx_buf = s_spi1_tx_buf, .tx_buf_size = BSP_SPI1_TX_BUF_SIZE, .rx_buf = s_spi1_rx_buf, .rx_buf_size = BSP_SPI1_RX_BUF_SIZE },
 #endif
 #if BSP_SPI2_ENABLE
-    [BSP_SPI_2] = { .id = BSP_SPI_2, .handle = &hspi2, .tx_buf = s_spi2_tx_buf, .tx_buf_size = BSP_SPI2_TX_BUF_SIZE },
+    [BSP_SPI_2] = { .id = BSP_SPI_2, .handle = &hspi2, .tx_buf = s_spi2_tx_buf, .tx_buf_size = BSP_SPI2_TX_BUF_SIZE, .rx_buf = s_spi2_rx_buf, .rx_buf_size = BSP_SPI2_RX_BUF_SIZE },
 #endif
 #if BSP_SPI3_ENABLE
-    [BSP_SPI_3] = { .id = BSP_SPI_3, .handle = &hspi3, .tx_buf = s_spi3_tx_buf, .tx_buf_size = BSP_SPI3_TX_BUF_SIZE },
+    [BSP_SPI_3] = { .id = BSP_SPI_3, .handle = &hspi3, .tx_buf = s_spi3_tx_buf, .tx_buf_size = BSP_SPI3_TX_BUF_SIZE, .rx_buf = s_spi3_rx_buf, .rx_buf_size = BSP_SPI3_RX_BUF_SIZE },
 #endif
 #if BSP_SPI5_ENABLE
-    [BSP_SPI_5] = { .id = BSP_SPI_5, .handle = &hspi5, .tx_buf = s_spi5_tx_buf, .tx_buf_size = BSP_SPI5_TX_BUF_SIZE },
+    [BSP_SPI_5] = { .id = BSP_SPI_5, .handle = &hspi5, .tx_buf = s_spi5_tx_buf, .tx_buf_size = BSP_SPI5_TX_BUF_SIZE, .rx_buf = s_spi5_rx_buf, .rx_buf_size = BSP_SPI5_RX_BUF_SIZE },
 #endif
 #if BSP_SPI6_ENABLE
-    [BSP_SPI_6] = { .id = BSP_SPI_6, .handle = &hspi6, .tx_buf = s_spi6_tx_buf, .tx_buf_size = BSP_SPI6_TX_BUF_SIZE },
+    [BSP_SPI_6] = { .id = BSP_SPI_6, .handle = &hspi6, .tx_buf = s_spi6_tx_buf, .tx_buf_size = BSP_SPI6_TX_BUF_SIZE, .rx_buf = s_spi6_rx_buf, .rx_buf_size = BSP_SPI6_RX_BUF_SIZE },
 #endif
 };
 
 //================== 内部函数 ==================
 //一次传输结束(成功/出错/超时都走这里)：记录状态、释放 busy、通知上层
-static void spi_finish(bsp_spi_t *dev, bsp_spi_status_t st)
+static void spi_finish(bsp_spi_t *dev, bsp_spi_status_t st, bsp_spi_event_t ok_evt)
 {
     dev->last_status = st;
     if (st != BSP_SPI_OK)
@@ -74,7 +79,7 @@ static void spi_finish(bsp_spi_t *dev, bsp_spi_status_t st)
 
     if (dev->callback != NULL)
     {
-        bsp_spi_event_t evt = (st == BSP_SPI_OK) ? BSP_SPI_EVT_TX_DONE : BSP_SPI_EVT_ERROR;
+        bsp_spi_event_t evt = (st == BSP_SPI_OK) ? ok_evt : BSP_SPI_EVT_ERROR;
         dev->callback(dev, evt, st, dev->user_arg);
     }
 }
@@ -114,7 +119,7 @@ static bsp_spi_status_t spi_check_timeout(bsp_spi_t *dev)
 
     (void)HAL_SPI_Abort((SPI_HandleTypeDef *)dev->handle);
     dev->aborting = 0U;
-    spi_finish(dev, BSP_SPI_TIMEOUT);
+    spi_finish(dev, BSP_SPI_TIMEOUT, BSP_SPI_EVT_TX_DONE);
     return BSP_SPI_TIMEOUT;
 }
 
@@ -340,7 +345,7 @@ bsp_spi_status_t BSP_SPI_Transmit(bsp_spi_t *dev, const uint8_t *data, uint16_t 
         //SPI6：阻塞发送，函数返回时已经发完
         hs = HAL_SPI_Transmit(h, (uint8_t *)data, len, dev->timeout_ms);
         st = spi_map_hal(hs, h);
-        spi_finish(dev, st);
+        spi_finish(dev, st, BSP_SPI_EVT_TX_DONE);
         return st;
     }
     else
@@ -370,16 +375,65 @@ bsp_spi_status_t BSP_SPI_Transmit(bsp_spi_t *dev, const uint8_t *data, uint16_t 
     }
 }
 
-//接收接口预留：目前只实现了 Master TX only
+
 bsp_spi_status_t BSP_SPI_Receive(bsp_spi_t *dev, uint8_t *data, uint16_t len)
 {
-    if ((dev == NULL) || (dev->handle == NULL) || (data == NULL) || (len == 0U))
+    SPI_HandleTypeDef *h1;
+    HAL_StatusTypeDef  hs1;
+    bsp_spi_status_t   st1;
+    uint32_t           primask1;
+
+    //1. 参数检查
+    if ((dev == NULL) || (dev->handle == NULL) || (dev->initialized == 0U) ||
+        (data == NULL) || (len == 0U))
     {
         return BSP_SPI_PARAM_ERROR;
     }
-    //TODO：SPI1/2/3/5 用 HAL_SPI_Receive_DMA，SPI6 用 HAL_SPI_Receive
-    //      需要把 Direction 改成 SPI_DIRECTION_2LINES，并加上 RX 缓冲区
-    return BSP_SPI_NOT_SUPPORT;
+    h1 = (SPI_HandleTypeDef *)dev->handle;
+
+    //2. 占用 SPI(关中断保证"检查 busy + 置 busy"不被打断)
+    //   忙：立即返回 BUSY；上一帧超过 timeout_ms 未完成，则中止它并返回 TIMEOUT
+    primask1 = __get_PRIMASK();
+    __disable_irq();
+    if (dev->busy)
+    {
+        __set_PRIMASK(primask1);
+        return (spi_check_timeout(dev) == BSP_SPI_TIMEOUT) ? BSP_SPI_TIMEOUT : BSP_SPI_BUSY;
+    }
+    dev->busy       = 1U;
+    dev->start_tick = HAL_GetTick();
+    __set_PRIMASK(primask1);
+
+    //3. 用 if / else 确认 SPI 编号，选择发送方式
+    if (dev->id == BSP_SPI_6) {
+        //SPI6：阻塞接收，直接收进调用者缓冲区，函数返回时已经收完
+        hs1 = HAL_SPI_Receive(h1, (uint8_t *)data, len, dev->timeout_ms);
+        st1 = spi_map_hal(hs1, h1);
+        spi_finish(dev, st1, BSP_SPI_EVT_RX_DONE);
+        return st1;
+    }
+    else
+    {
+        //SPI1/2/3/5：DMA 接收，先收进 SRAM1 的 rx_buf，收完在 HAL_SPI_RxCpltCallback 里回拷给调用者
+        if (len > dev->rx_buf_size)
+        {
+            dev->busy = 0U;
+            return BSP_SPI_PARAM_ERROR;
+        }
+        dev->rx_dst = data;               //记住调用者的目标地址，DMA 收完后回拷
+        dev->rx_len = len;
+
+        hs1 = HAL_SPI_Receive_DMA(h1, dev->rx_buf, len);
+        if (hs1 != HAL_OK)                 //启动失败：立即释放(不调回调)
+        {
+            st1 = spi_map_hal(hs1, h1);
+            dev->last_status = st1;
+            dev->err_count++;
+            dev->busy = 0U;
+            return st1;
+        }
+        return BSP_SPI_OK;
+    }
 }
 
 //主循环里周期调用：检测 DMA 是否超时
@@ -425,7 +479,23 @@ void HAL_SPI_TxCpltCallback(SPI_HandleTypeDef *hspi)
     {
         return;
     }
-    spi_finish(dev, BSP_SPI_OK);
+    spi_finish(dev, BSP_SPI_OK, BSP_SPI_EVT_TX_DONE);
+}
+
+void HAL_SPI_RxCpltCallback(SPI_HandleTypeDef *hspi)
+{
+    bsp_spi_t *dev = spi_find_dev(hspi);
+
+    if ((dev == NULL) || (dev->busy == 0U) || (dev->aborting != 0U))
+    {
+        return;
+    }
+    //把 SRAM1 里的接收数据拷回调用者缓冲区（零拷贝时 data==rx_buf，跳过）
+    if ((dev->rx_dst != NULL) && (dev->rx_dst != dev->rx_buf))
+    {
+        memcpy(dev->rx_dst, dev->rx_buf, dev->rx_len);
+    }
+    spi_finish(dev, BSP_SPI_OK, BSP_SPI_EVT_RX_DONE);
 }
 
 void HAL_SPI_ErrorCallback(SPI_HandleTypeDef *hspi)
@@ -436,5 +506,5 @@ void HAL_SPI_ErrorCallback(SPI_HandleTypeDef *hspi)
     {
         return;
     }
-    spi_finish(dev, spi_map_hal(HAL_ERROR, hspi));   //自动区分 DMA 错误 / 其它错误
+    spi_finish(dev, spi_map_hal(HAL_ERROR, hspi), BSP_SPI_EVT_TX_DONE);   //自动区分 DMA 错误 / 其它错误
 }

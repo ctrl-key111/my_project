@@ -11,7 +11,7 @@
 
 //================== 使能开关(必须与 CubeMX 中实际启用的 SPI 一致) ==================
 #define BSP_SPI1_ENABLE   1U    //目前只用 SPI1 测试 WS2812
-#define BSP_SPI2_ENABLE   0U
+#define BSP_SPI2_ENABLE   1U
 #define BSP_SPI3_ENABLE   0U
 #define BSP_SPI5_ENABLE   0U
 #define BSP_SPI6_ENABLE   0U    //CubeMX 中启用 SPI6 后改为 1
@@ -19,11 +19,16 @@
 //================== 发送缓冲区大小 ==================
 //SPI1/2/3/5 用 DMA，缓冲区放 SRAM1(共 16KB，放不下时 Init 返回 PARAM_ERROR)
 #define BSP_SPI1_TX_BUF_SIZE   1024U
+#define BSP_SPI1_RX_BUF_SIZE   1024U
 #define BSP_SPI2_TX_BUF_SIZE   1024U
+#define BSP_SPI2_RX_BUF_SIZE   1024U
 #define BSP_SPI3_TX_BUF_SIZE   1024U
+#define BSP_SPI3_RX_BUF_SIZE   1024U
 #define BSP_SPI5_TX_BUF_SIZE   1024U
+#define BSP_SPI5_RX_BUF_SIZE   1024U
 //SPI6 用阻塞方式，缓冲区放普通 RAM
 #define BSP_SPI6_TX_BUF_SIZE   256U
+#define BSP_SPI6_RX_BUF_SIZE   256U
 
 #define BSP_SPI_DEFAULT_TIMEOUT_MS   100U        //默认超时 100ms
 #define BSP_SPI_DEFAULT_BITS         6000000UL   //默认 6Mbit/s
@@ -83,7 +88,11 @@ struct bsp_spi
     bsp_spi_id_t       id;
     void              *handle;
     uint8_t           *tx_buf;
+    uint8_t           *rx_buf;
     uint16_t           tx_buf_size;
+    uint16_t           rx_buf_size;
+    uint8_t           *rx_dst;      //DMA 接收完成后的回拷目标(Receive 时填)
+    uint16_t           rx_len;      //DMA 接收字节数
 
     //---- Init 时填写 ----
     uint32_t           baudrate_hz;   //实际分频后的速率

@@ -26,8 +26,12 @@
 
 /* Private includes ----------------------------------------------------------*/
 /* USER CODE BEGIN Includes */
+#include "bsp_art.h"
+#include "Plotter/VOFA+/vofa+.h"
+#include "User/APP/bmi088_app/bmi088_app.h"
 #include "User/middlewares/devices/ws2812/ws2812.h"
 #include "User/middlewares/Algorithm/music/Music.h"
+#include "User/middlewares/devices/BMI088/bmi088.h"
 /* USER CODE END Includes */
 
 /* Private typedef -----------------------------------------------------------*/
@@ -53,6 +57,7 @@
 
 /* Private function prototypes -----------------------------------------------*/
 void SystemClock_Config(void);
+void PeriphCommonClock_Config(void);
 static void MPU_Config(void);
 /* USER CODE BEGIN PFP */
 
@@ -60,7 +65,18 @@ static void MPU_Config(void);
 
 /* Private user code ---------------------------------------------------------*/
 /* USER CODE BEGIN 0 */
-
+/* BMI088 初始化配置：SPI2 + CubeMX 生成的 ACC_CS/GYRO_CS 标签 */
+static const bmi088_app_cfg_t s_imu_cfg =
+{
+    .spi_id        = BSP_SPI_2,
+    .baudrate_hz   = 0U,                 /* 0：默认 6MHz */
+    .timeout_ms    = 0U,                 /* 0：默认 10ms */
+    .cs_accel_port = ACC_CS_GPIO_Port,   /* PC0 */
+    .cs_accel_pin  = ACC_CS_Pin,
+    .cs_gyro_port  = GYRO_CS_GPIO_Port,  /* PC3 */
+    .cs_gyro_pin   = GYRO_CS_Pin,
+    .cs_init       = 0U,                 /* CubeMX 已配成输出，模块只检查 */
+};
 /* USER CODE END 0 */
 
 /**
@@ -94,6 +110,9 @@ int main(void)
   /* Configure the system clock */
   SystemClock_Config();
 
+  /* Configure the peripherals common clocks */
+  PeriphCommonClock_Config();
+
   /* USER CODE BEGIN SysInit */
 
   /* USER CODE END SysInit */
@@ -104,18 +123,38 @@ int main(void)
   MX_SPI1_Init();
   MX_TIM12_Init();
   MX_UART4_Init();
+  MX_UART7_Init();
+  MX_SPI2_Init();
   /* USER CODE BEGIN 2 */
-
+  /* BMI088 初始化：失败也不停机，主循环继续跑（灯照常工作） */
+  int8_t bmi088_ret = BMI088_App_Init(&s_imu_cfg);
   /* USER CODE END 2 */
 
   /* Infinite loop */
   /* USER CODE BEGIN WHILE */
+
   WS2812_Init();
   HAL_TIM_PWM_Start(&htim12, TIM_CHANNEL_2);
 
   while (1)
   {
-    music_start();
+
+
+
+
+
+
+    /* BMI088：初始化成功才读取 + VOFA 打印 */
+    if (bmi088_ret == BMI088_APP_OK)
+    {
+      const bmi088_app_data_t *imu = BMI088_App_Read();
+      if (imu != NULL)
+      {
+        BMI088_App_Print();
+      }
+    }
+
+    HAL_Delay(10);
 
     /* USER CODE END WHILE */
 
@@ -177,6 +216,32 @@ void SystemClock_Config(void)
   RCC_ClkInitStruct.APB4CLKDivider = RCC_APB4_DIV2;
 
   if (HAL_RCC_ClockConfig(&RCC_ClkInitStruct, FLASH_LATENCY_3) != HAL_OK)
+  {
+    Error_Handler();
+  }
+}
+
+/**
+  * @brief Peripherals Common Clock Configuration
+  * @retval None
+  */
+void PeriphCommonClock_Config(void)
+{
+  RCC_PeriphCLKInitTypeDef PeriphClkInitStruct = {0};
+
+  /** Initializes the peripherals clock
+  */
+  PeriphClkInitStruct.PeriphClockSelection = RCC_PERIPHCLK_SPI2|RCC_PERIPHCLK_SPI1;
+  PeriphClkInitStruct.PLL2.PLL2M = 2;
+  PeriphClkInitStruct.PLL2.PLL2N = 16;
+  PeriphClkInitStruct.PLL2.PLL2P = 1;
+  PeriphClkInitStruct.PLL2.PLL2Q = 2;
+  PeriphClkInitStruct.PLL2.PLL2R = 2;
+  PeriphClkInitStruct.PLL2.PLL2RGE = RCC_PLL2VCIRANGE_3;
+  PeriphClkInitStruct.PLL2.PLL2VCOSEL = RCC_PLL2VCOWIDE;
+  PeriphClkInitStruct.PLL2.PLL2FRACN = 0;
+  PeriphClkInitStruct.Spi123ClockSelection = RCC_SPI123CLKSOURCE_PLL2;
+  if (HAL_RCCEx_PeriphCLKConfig(&PeriphClkInitStruct) != HAL_OK)
   {
     Error_Handler();
   }
